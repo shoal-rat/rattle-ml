@@ -76,6 +76,11 @@ unsafe impl Allocator for Heap {
     }
 }
 
+// Modified by Shoal Rat. Keep large, independently mapped tensor blocks on
+// the host policy. Different hints prevent adjacent VMAs from merging.
+// Set this to false before rebuilding to recover the sparse allocation policy.
+const DENSE_WEIGHTS: bool = true;
+
 /// A mapping that is longer than whole units by this declines huge pages. New zeros may be touched here and there.
 const DECLINING: usize = 4096;
 
@@ -247,11 +252,11 @@ fn outgrows(old_size: usize, size: usize) -> bool
     old_size < size && size > MAX_BLOCK
 }
 
-/// The host can't merge mappings that differ in this, and limits their number. So only larger ones decline.
+/// Sparse mode declines huge pages for larger zeroed blocks.
 fn declining(size: usize) -> usize
     ensures { result ≤ 4096 }
 {
-    if size < LEAST_DECLINING { 0 } else { DECLINING }
+    if DENSE_WEIGHTS || size < LEAST_DECLINING { 0 } else { DECLINING }
 }
 
 /// New pages start as zeros, but touching one costs more than clearing a page of a kept block.
@@ -294,12 +299,14 @@ fn map_aligned(size: usize, align: usize, extra: usize) -> *mut u8
 }
 
 /// Whole units leave room to grow, and gaps that fit other blocks. The size of a huge page asks for one, so only
-/// a block that nearly fills it gets that.
+/// a block that nearly fills it gets that in sparse mode. Dense mode skips that size entirely.
 fn padding(needed: usize) -> usize
     ensures { result < specs.segment_size }
 {
     let to_unit = (MAPPING_UNIT - needed % MAPPING_UNIT) % MAPPING_UNIT;
-    if SEGMENT - MAPPING_UNIT < needed && needed < SEGMENT - MOST_UNFILLED {
+    if SEGMENT - MAPPING_UNIT < needed
+        && (needed < SEGMENT - MOST_UNFILLED || (DENSE_WEIGHTS && needed <= SEGMENT))
+    {
         to_unit + MAPPING_UNIT
     } else {
         to_unit

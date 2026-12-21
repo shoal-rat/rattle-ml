@@ -53,3 +53,17 @@ limits=(--max-type-depth 30 --search-depth 50)
 # The largest depth is allowed.
 limits=(--max-type-depth 4294967295)
 exits 0 chain.rt --baseline
+
+# Modified by Shoal Rat. The strict profile must agree with the explicit flags.
+limits=()
+echo 'fn main() -> u8 { 42 }' > kernel.rt
+exits 42 kernel.rt -Oml
+cp app.build strict.build
+exits 42 kernel.rt '-O3 --whole-program --no-fallback'
+cmp strict.build app.build
+for level in --baseline -O3 -Oml; do
+    if step build app --unproved -Oml "$level" "core=$core" app=kernel.rt,core 2> errors; then
+        exit 1
+    fi
+    grep -q 'only one optimization level' errors
+done

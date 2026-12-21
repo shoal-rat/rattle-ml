@@ -1,5 +1,7 @@
 # heap
 
+**Modified by Shoal Rat for Rattle ML.** Dense mode is enabled in [alloc.rt](src/alloc.rt). Fresh standalone large blocks now use the same host policy, including zeroed blocks. Mappings that would be exactly 2 MiB round up to 2.5 MiB so the runtime does not request a different policy there. This can cost another 512 KiB of virtual space per such block. Sparse writes may use more physical memory on hosts with transparent huge pages enabled. Set `DENSE_WEIGHTS` to `false` and rebuild to restore the upstream policy. Segment allocation and existing mapping limits still apply.
+
 An allocator with a heap for each thread, from which any thread may free. Read `src/` from `lib.rt` through `local.rt`, `recent.rt`, `run.rt`, `lent.rt`, `abandoned.rt`, `segment.rt`, `page.rt` and `vacant.rt`, and then `specs/`. `Heap`, in `alloc.rt`, is the `Allocator`, and maps pages for a block that is too large for those.
 
 ## Big ideas
@@ -25,7 +27,7 @@ An allocator with a heap for each thread, from which any thread may free. Read `
 - In a thread's heap, a size and its alignment add up to at most 256 KiB.
 - It needs thread locals, mapping, and atomic pointers and words.
 - A segment starts on a 2 MiB boundary. It maps just that much if the host places it there, and up to 4 MiB if not. Linux does so from 6.7. Before that, finding a place takes up to 11 system calls for each segment, and only one that needs no padding gets a huge page.
-- With huge pages, one touched byte may take 2 MiB, so a limit on memory is met sooner. That holds for a heap's later segments. A large block that fills one to within 64 KiB asks for them too, and one of 1.5 MiB or more that starts as new zeros declines them, however either grows. The size of the mapping carries that choice. Other large blocks get what the host gives by default. Linux doesn't merge neighbors that differ in this, and allows a process about 65,000 mappings, so a program that holds as many such blocks by turns, from about 64 GiB of address space, runs out of memory.
+- With huge pages, one touched byte may take 2 MiB, so a limit on memory is met sooner. That holds for a heap's later segments. In sparse mode, a large block that fills one to within 64 KiB asks for them too, and one of 1.5 MiB or more that starts as new zeros declines them, however either grows. The size of the mapping carries that choice. Other large blocks get what the host gives by default. Linux doesn't merge neighbors that differ in this, and limits the count through `vm.max_map_count`. With a limit around 65,000, a program that holds as many such blocks by turns, from about 64 GiB of address space, runs out of memory.
 - Up to 64 empty segments stay mapped, for blocks up to 8 KiB. That is 128 MiB, and up to twice as much address space. Only `trim`, `release_kept` or taking and freeing segments gives them up, so an idle program keeps them. A thread doesn't wait while another uses the list, so it can run out of memory in that moment. One more segment and one unused heap always stay.
 - A heap that stops growing keeps the pages that other threads go on to empty, until it allocates their size or trims.
 - A heap keeps the last empty page of each size. Above 8 KiB that is a quarter of a segment or a whole one. Only its own thread can unmap it.

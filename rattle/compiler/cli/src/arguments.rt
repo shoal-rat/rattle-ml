@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! The command line.
+//! The command line. Modified by Shoal Rat for the Rattle ML optimization profile.
 
 use driver::Tests;
 use limits::{CompilationConfig, EffortConfig};
@@ -92,6 +92,7 @@ code, inlines small functions and allocates registers, and compiles quickly:
   --fuel COUNT     how many times its size a dev build's function may have specialized (default: 1024)
   --notes          name each function that a pass gave up on, as -O3 does but for a library crate
   -O3              run every pass, for a release
+  -Oml             benchmark ML kernels with -O3 --whole-program --no-fallback
   --profile FILE   with -O3, what ran when the program was last measured
   --whole-program  with -O3, optimize all the crates as one; object then takes every crate's bodies
   --no-fallback    with -O3, or for a verdict, fail if the first try fails, and don't try with less
@@ -460,7 +461,7 @@ impl<'a> Arguments<'a> {
             && !matches!(self.step, Step::Build | Step::Object | Step::Verdict)
         {
             return Err(String::from(
-                "error: only `build`, `object` and `verdict` take `--fuel`, `-O3` or `--baseline`",
+                "error: only `build`, `object` and `verdict` take `--fuel`, `-O3`, `-Oml` or `--baseline`",
             ));
         }
         if self.fuel.is_some() && self.level.is_some() {
@@ -572,7 +573,11 @@ impl<'a> Arguments<'a> {
     fn set_level(&mut self, word: &str) -> Result<(), String> {
         let level = parse_level(word)?;
         if self.level.is_some() {
-            return Err(String::from("error: a step takes only one of `-O3` and `--baseline`"));
+            return Err(String::from("error: a step takes only one optimization level (-O3, -Oml or --baseline)"));
+        }
+        if word == "-Oml" {
+            self.is_whole_program = true;
+            self.refuses_fallback = true;
         }
         self.level = Some(level);
         Ok(())
@@ -779,10 +784,10 @@ fn parse_variable(word: &str) -> Result<(&str, &str), String> {
 
 fn parse_level(word: &str) -> Result<Level, String> {
     match word {
-        "-O3" => Ok(Level::O3),
+        "-O3" | "-Oml" => Ok(Level::O3),
         "--baseline" => Ok(Level::Baseline),
         _ => Err(format!(
-            "error: expected `-O3`, or nothing for a dev build, and found `{word}`"
+            "error: expected `-O3`, `-Oml`, `--baseline`, or nothing for a dev build, and found `{word}`"
         )),
     }
 }
