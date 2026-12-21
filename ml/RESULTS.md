@@ -4,13 +4,20 @@ Local Linux x86-64, AMD EPYC 9V74, Python 3.12.16 and PyTorch 2.16.0+cpu. The co
 
 ## Native compiler and proofs
 
-The original compiler built the fork's ML programs in unproved mode. The arithmetic examples passed. The compiler rejected `Matrix<2, 3> × Matrix<4, 2>` at the call site. The updated compiler bootstrap and the final Bazel program verdicts are still being checked.
+The [seeded bootstrap](../rattle/bootstrap.sh) completed with nightly 2026-08-15 on Linux x86_64. The stage 0 AnTT build used opt-level 1. Stage 1 used an existing community compiler. After an interrupted image link, the build resumed with the repository's `build_image` and `link` steps. Stages 4 and 5 produced byte-identical directories. The seed remains trusted. This run omits the from-scratch reference backend and the separate compiler proof suites.
+
+| Executable | SHA256 |
+|---|---|
+| Seed | `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0` |
+| Stage 4, stage 5 and installed compiler | `589bfc9a6dac88f6344996588d556b0f496fd7a190d648d4d12d48fc2706b91b` |
+
+The installed compiler passed [the CLI configuration suite](../rattle/tests/config/builds.sh). `-Oml` and its expanded flags gave the same executable for the smoke test. Conflicting optimization flags failed. The native unproved build passed the arithmetic examples and rejected `Matrix<2, 3> × Matrix<4, 2>` at the call site. It passed 38 of 40 Python tests with the same two CUDA skips. All four checkpoint hashes matched the Rust builds. The layer example produced BF16 values of 1.953125 on the diagonal and approximately −0.158203 on the other entries.
 
 AnTT, built from source, checked all 15 declarations in [Lib.antt](proofs/src/Lib.antt) with `--no-cache`. No holes or rejections were reported. The project enables the native natural-number extension. Replacing the signed 32-bit bound with 2,139,095,039 forced a rejection. A frame of 65,536 maximal products reaches 2,139,095,040 in absolute value. The proofs cover the stated arithmetic models. They do not prove that the GPU, C or Rattle code implements them.
 
 ## Native memory test
 
-The [live heap probe](tests/heap_live.py) held 33,000 vectors in a Rattle executable built with strict whole-program O3. Their capacity was 69,070,848,000 bytes. Compared with the same process before allocating, Linux reported 84,480,000 KiB of extra virtual space and one extra mapping. At the final sample RSS was 133,036 KiB and page tables used 132,360 KiB. The process checked all sentinel bytes and returned successfully. The test touches only a few pages per allocation.
+The [live heap probe](tests/heap_live.py) held 33,000 vectors in a Rattle executable built with strict whole-program O3. Their capacity was 69,070,848,000 bytes. Compared with the same process before allocating, Linux reported 84,480,000 KiB of extra virtual space and one extra mapping. At the final sample RSS was 133,040 KiB and page tables used 132,364 KiB. The process checked all sentinel bytes and returned successfully. The test touches only a few pages per allocation.
 
 ## Exact CPU matrix products
 

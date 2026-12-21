@@ -19,6 +19,8 @@ This fork specializes Rattle for AI-assisted ML research. A coding agent can com
 
 ## Evidence
 
-Both rustc builds passed 38 of 40 tests on this CPU host. Two require a CUDA device. A live Rattle process held 33,000 sparsely populated vectors with more than 64 GiB of capacity and added one mapping. The exact CPU matrix kernels matched the int64 reference. See the [measurements](ml/RESULTS.md) and [reproduction guide](ml/README.md).
+The compiler completed a seeded bootstrap. Stages 4 and 5 matched byte for byte. The CLI profile test passed. The native unproved build and both rustc builds each passed 38 of 40 tests on this CPU host. Two require a CUDA device. All three builds produced identical checkpoint hashes in four formats.
+
+A live Rattle process held 33,000 sparsely populated vectors with more than 64 GiB of capacity and added one mapping. The exact CPU matrix kernels matched the int64 reference. See the [measurements](ml/RESULTS.md) and [reproduction guide](ml/README.md).
 
 The new arithmetic project passed all 15 AnTT declarations without cached results. The negative control rejected a false accumulator bound. The Rattle program verdicts are separate and still pending. The CUDA kernel assembled for six targets. GPU execution and real NIC transfers need a hardware run. Foreign code remains outside Rattle's proof boundary.

@@ -128,14 +128,19 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     workers = max(threads, _PROOF_THREADS)
     if step == "theorem" and is_large and not is_library(ctx) and not is_compilers:
         workers = _LARGE_THEOREM_THREADS
-    limit = ctx.var.get("rattle_proof_threads")
-    if limit != None:
-        if not limit.isdigit() or int(limit) < 1:
-            fail("rattle_proof_threads must be a positive integer")
-        workers = min(workers, int(limit))
+    # A per-crate theorem cap lets one unusually large proof run alone
+    # without slowing or invalidating the other actions.
+    caps = ["rattle_proof_threads"]
+    if step == "theorem":
+        caps.append("rattle_theorem_threads_" + crate_name(ctx))
     cpus = min(threads, _MOST_PROCESSORS.get(step, threads))
-    if limit != None:
-        cpus = min(cpus, workers)
+    for key in caps:
+        limit = ctx.var.get(key)
+        if limit != None:
+            if not limit.isdigit() or int(limit) < 1:
+                fail("%s must be a positive integer" % key)
+            workers = min(workers, int(limit))
+            cpus = min(cpus, workers)
     reserved = {"cpu:%d" % cpus: "", "resources:memory:%d" % megabytes: ""}
     common.add("--threads", workers)
 

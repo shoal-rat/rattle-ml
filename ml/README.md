@@ -20,7 +20,7 @@ Follow the [bootstrap instructions](../rattle/README.md#building-from-source) on
 ./ml/check.sh rattle
 ```
 
-The native modes both run [the arithmetic checks](proofs/src/Lib.antt) without the AnTT cache. Set `ANTT` to an absolute checker path if necessary. A second run has to reject a deliberately false bound. The Bazel build checks the program separately. To limit resources, add `build --jobs=1 --define rattle_proof_threads=4` to your local `rattle/user.bazelrc`. This caps concurrent proof threads within each action. All proof obligations remain enabled. The upstream compiler's own `//compiler:proved` and `//compiler:verdicts` tests are separate, much larger builds.
+The native modes both run [the arithmetic checks](proofs/src/Lib.antt) without the AnTT cache. Set `ANTT` to an absolute checker path if necessary. A second run has to reject a deliberately false bound. The Bazel build checks the program separately. To limit resources, add `build --jobs=1 --define rattle_proof_threads=4` to your local `rattle/user.bazelrc`. This caps concurrent proof threads within each action. For a memory-intensive crate, add `build --define rattle_theorem_threads_core=1` to serialize only the core theorem. Substitute another crate name for `core` as needed. All proof obligations remain enabled. The upstream compiler's own `//compiler:proved` and `//compiler:verdicts` tests are separate, much larger builds.
 
 Add `//research/ml` and `//library/std` to a Rattle crate's dependencies. The legacy label `//library/ml` forwards to that ordinary crate. This keeps ML code out of the compiler's privileged standard library list. A Rust dialect file can use the following directly.
 
