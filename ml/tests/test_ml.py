@@ -96,6 +96,21 @@ class Kernels(unittest.TestCase):
         values.extend([-(1<<31), (1<<31)-1])
         self.assertTrue(f32(self.w.cast_i32(values)) == f32(values))
 
+    def test_trunc_f32(self):
+        raw = random.Random(2026).randbytes(4*100003)
+        values = [v for v, in struct.iter_unpack("<f", raw)]
+        for exponent in range(256):
+            for frac in [0, 1, 0x3fffff, 0x7fffff]:
+                value, = struct.unpack("<f", struct.pack("<I", exponent << 23 | frac))
+                values.extend((value, -value))
+        for tail in range(8):
+            values.append([-0., 1.99, -1.99, math.inf, -math.inf, math.nan, 2**31, -2**31][tail])
+            x = values[-(8+tail):]
+            expected = [0 if math.isnan(v) else int(max(-2**31, min(v, 2**31-1))) for v in x]
+            self.assertEqual(self.w.trunc_f32(x), expected)
+        expected = [0 if math.isnan(v) else int(max(-2**31, min(v, 2**31-1))) for v in values]
+        self.assertEqual(self.w.trunc_f32(values), expected)
+
     def test_sgd(self):
         self.assertEqual(self.w.sgd([1.]*65545, [-2.]*65545, 0.5), [2.]*65545)
         for rate in [-1, math.nan, math.inf]:

@@ -212,6 +212,42 @@ pub fn cast_i32(input: &[i32], out: &mut [f32]) {
     }
 }
 
+/// Saturating truncation with the same NaN and overflow rules as `as i32`.
+/// For unbiased exponents 0..30, shift the 24-bit significand to the
+/// binary point. Masking both counts keeps even discarded lanes in range.
+pub fn trunc_f32(input: &[f32], out: &mut [i32]) {
+    assert_eq!(input.len(), out.len());
+    let mut i = 0;
+    #[cfg(feature = "simd")]
+    {
+        let zero = u32x8::splat(0);
+        let point = u32x8::splat(127 + 23);
+        let mask = u32x8::splat(31);
+        while input.len() - i >= 8 {
+            let v = f32x8::from_slice(&input[i..]).to_array();
+            let bits = u32x8::from_array(std::array::from_fn(|j| v[j].to_bits()));
+            let mag = bits & u32x8::splat(0x7fffffff);
+            let exp = mag >> 23;
+            let significand = (mag & u32x8::splat(0x7fffff)) | u32x8::splat(0x800000);
+            let left = significand << ((exp - point) & mask);
+            let right = significand >> ((point - exp) & mask);
+            let abs = exp.simd_lt(u32x8::splat(127)).select(
+                zero, exp.simd_gt(point).select(left, right));
+            let negative = (bits >> 31).simd_ne(zero);
+            let signed = negative.select(zero - abs, abs);
+            let limit = negative.select(u32x8::splat(0x80000000), u32x8::splat(0x7fffffff));
+            let saturated = exp.simd_ge(u32x8::splat(158)).select(limit, signed);
+            let result = mag.simd_gt(u32x8::splat(0x7f800000)).select(zero, saturated);
+            result.cast::<i32>().copy_to_slice(&mut out[i..]);
+            i += 8;
+        }
+    }
+    while i < input.len() {
+        out[i] = input[i] as i32;
+        i += 1;
+    }
+}
+
 pub mod activation;
 pub mod train;
 

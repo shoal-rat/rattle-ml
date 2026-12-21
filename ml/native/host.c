@@ -93,6 +93,24 @@ int ml_dot(const uint8_t *a, const int8_t *b, size_t n, int64_t *out, int use_si
     return 0;
 }
 
+// All three matrices are contiguous. The host checks dtypes, devices and
+// ownership. Pick an implementation once per matrix, including skinny rows.
+int ml_qlinear(const uint8_t *x, const int8_t *w, int64_t *out,
+               size_t batch, size_t rows, size_t width) {
+    if (!batch || !rows) return 0;
+    if (!out || !x || !w || !width) return EINVAL;
+    if (width > INT64_MAX / 32640 || width > PTRDIFF_MAX / batch ||
+        width > PTRDIFF_MAX / rows || rows > PTRDIFF_MAX / sizeof(*out) / batch)
+        return EOVERFLOW;
+    int64_t (*kernel)(const uint8_t *, const int8_t *, size_t) = scalar;
+    if (width >= 64 && ml_vnni()) kernel = vnni;
+    else if (width >= 16 && ml_avx2()) kernel = dot256;
+    for (size_t i = 0; i < batch; ++i)
+        for (size_t j = 0; j < rows; ++j)
+            out[i * rows + j] = kernel(x + i * width, w + j * width, width);
+    return 0;
+}
+
 __attribute__((target("avx2")))
 static size_t vector_cast(const int32_t *x, float *out, size_t n) {
     size_t i = 0;

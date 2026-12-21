@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """PyTorch owns device memory and all driver calls. No raw device pointers cross the pipe."""
 import math
+from pathlib import Path
 import torch
 from rattle_ml import blocks
 
@@ -27,6 +28,39 @@ def qlinear(activations, weights, a_scale=1., w_scale=1.):
     if activations.ndim < 1 or weights.ndim != 2 or activations.shape[-1] != weights.shape[-1]:
         raise ValueError("expected [..., K] and [N, K]")
     return (activations.float() @ weights.float().T) * (a_scale * w_scale)
+
+
+def qlinear_exact(x, weights):
+    """Eager, exact [..., K] @ [N, K].T for uint8 x int8 on CPU or NVIDIA.
+
+    Inputs must remain alive and unmodified for the duration of the operation.
+    Noncontiguous tensors are copied. The native CPU path is synchronous.
+    """
+    if x.dtype != torch.uint8 or weights.dtype != torch.int8:
+        raise TypeError("expected uint8 activations and int8 weights")
+    if x.ndim < 1 or weights.ndim != 2 or x.shape[-1] != weights.shape[-1]:
+        raise ValueError("incompatible shapes")
+    if x.layout != torch.strided or weights.layout != torch.strided or x.device != weights.device:
+        raise ValueError("use strided tensors on the same device")
+    if x.is_cuda:
+        from cuda_ml import qlinear_exact as cuda_kernel
+        return cuda_kernel(x, weights)
+    if x.device.type != "cpu":
+        raise ValueError("expected CPU or CUDA tensors")
+    rows, width = weights.shape
+    if width > (2**63 - 1) // 32640:
+        raise OverflowError("dot product may exceed int64")
+    shape = (*x.shape[:-1], rows)
+    if not x.numel() or not rows:
+        return torch.zeros(shape, dtype=torch.int64, device="cpu")
+    if not Path(__file__).with_name("build").joinpath("libmlhost.so").is_file():
+        return x.long() @ weights.long().T
+    import host
+    x, weights = x.resolve_neg().contiguous(), weights.resolve_neg().contiguous()
+    out = torch.empty(shape, dtype=torch.int64, device="cpu")
+    host.check(host._qlinear(x.data_ptr(), weights.data_ptr(), out.data_ptr(),
+                             x.numel() // width, rows, width))
+    return out
 
 
 @torch.no_grad()

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-load("//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
+# Keep the preview label without adding ml to --library-crates.
+alias(
     name = "ml",
-    crate_features = ["simd"],
-    deps = ["//library/std"],
+    actual = "//research/ml",
+    visibility = ["//visibility:public"],
 )

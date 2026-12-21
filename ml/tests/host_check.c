@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 int ml_dot(const uint8_t *, const int8_t *, size_t, int64_t *, int);
+int ml_qlinear(const uint8_t *, const int8_t *, int64_t *, size_t, size_t, size_t);
 void ml_trunc(const float *, int32_t *, size_t);
 void ml_cast(const int32_t *, float *, size_t);
 
@@ -21,6 +22,11 @@ int main(void) {
         expected += (int64_t)a[i] * b[i];
     }
     assert(ml_dot(a, b, count, &sum, 1) >= 0 && sum == expected);
+    assert(ml_qlinear(a, b, &sum, 1, 1, count) == 0 && sum == expected);
+    assert(ml_qlinear(a, b, &sum, 1, 1, SIZE_MAX) == EOVERFLOW);
+    assert(ml_qlinear(a, b, &sum, SIZE_MAX, 1, 1) == EOVERFLOW);
+    assert(ml_qlinear(a, b, &sum, 1, SIZE_MAX, 1) == EOVERFLOW);
+    assert(ml_qlinear(NULL, b, &sum, 1, 1, 1) == EINVAL);
     assert(ml_dot(NULL, b, 1, &sum, 1) == -EINVAL);
     assert(ml_dot(a, b, SIZE_MAX, &sum, 1) == -EINVAL);
     assert(ml_dot(a, b, count, &sum, 2) >= 0 && sum == expected);

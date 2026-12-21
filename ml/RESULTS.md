@@ -1,6 +1,35 @@
-# Rattle ML 0.2 validation
+# Rattle ML 0.3 validation
 
-Local Linux x86-64, AMD EPYC 9V74, Python 3.12.16 and PyTorch 2.16.0+cpu. The compatibility builds used rustc 1.100.1 and nightly 2026-08-15. Each executed 30 Python tests, with 29 passing and CUDA unavailable. The fork changes the compiler front end and allocator. Their isolated tests compile extracted functions with rustc. Full bootstrap, Bazel and AnTT verdicts are outstanding.
+Local Linux x86-64, AMD EPYC 9V74, Python 3.12.16 and PyTorch 2.16.0+cpu. The compatibility builds used rustc 1.100.1 and nightly 2026-08-15. Each ran 40 Python tests. 38 passed and the two CUDA tests were skipped. The native CPU extension also passed the address and undefined behavior sanitizer harness with leak detection off.
+
+## Native compiler and proofs
+
+The original compiler built the fork's ML programs in unproved mode. The arithmetic examples passed. The compiler rejected `Matrix<2, 3> × Matrix<4, 2>` at the call site. The updated compiler bootstrap and the final Bazel program verdicts are still being checked.
+
+AnTT, built from source, checked all 15 declarations in [Lib.antt](proofs/src/Lib.antt) with `--no-cache`. No holes or rejections were reported. The project enables the native natural-number extension. Replacing the signed 32-bit bound with 2,139,095,039 forced a rejection. A frame of 65,536 maximal products reaches 2,139,095,040 in absolute value. The proofs cover the stated arithmetic models. They do not prove that the GPU, C or Rattle code implements them.
+
+## Native memory test
+
+The [live heap probe](tests/heap_live.py) held 33,000 vectors in a Rattle executable built with strict whole-program O3. Their capacity was 69,070,848,000 bytes. Compared with the same process before allocating, Linux reported 84,480,000 KiB of extra virtual space and one extra mapping. At the final sample RSS was 133,036 KiB and page tables used 132,360 KiB. The process checked all sentinel bytes and returned successfully. The test touches only a few pages per allocation.
+
+## Exact CPU matrix products
+
+[bench_exact.py](bench_exact.py) rotates three implementations over 21 measured trials after three warmups. All results matched exactly. These are single-thread medians on a VNNI machine with the benchmark pinned to one logical CPU. Another build was running on separate cores. The byte-input PyTorch reference widens the operands on every call. The second reference starts with wide tensors. The packed path consumes bytes directly. All three produce int64 outputs.
+
+| Batch × rows × width | Widen each call | Already int64 | Packed bytes |
+|---|---:|---:|---:|
+| 4 × 256 × 2049 | 2.894 ms | 1.888 ms | 0.236 ms |
+| 2 × 8 × 100003 | 9.564 ms | 7.298 ms | 0.289 ms |
+
+These numbers compare exact integer reductions on two shapes. They cannot predict training throughput or a comparison against reduced precision GEMM.
+
+## Device status
+
+NVRTC and ptxas from CUDA 12.9 with cuda-bindings 12.9.11 compiled and assembled the mixed signedness DP4A kernel for SM 75, 80, 89, 90, 100 and 120. The CPU harness exercised the actual lane partition and unaligned tails with a software four-byte operation. No NVIDIA driver or device was available. The [strict hardware check](tests/hardware.py) exited with an error as expected on that host.
+
+Ordinary TCP delivery was tested on loopback. The mixed host and device tests simulate delivery and immediate reuse of returned buffers. Netlink registration and cleanup used simulated replies. The execution environment refused to open a generic netlink socket. No real GPU memory export, queue binding or device transfer is claimed.
+
+## Coverage
 
 | Test | Observation |
 |---|---|

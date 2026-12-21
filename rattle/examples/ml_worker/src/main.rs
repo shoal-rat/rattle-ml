@@ -110,6 +110,15 @@ fn main() -> io::Result<()> {
                     result.extend_from_slice(&y.to_le_bytes());
                 }
             }
+            16 => {
+                data.resize(4 * n, 0);
+                input.read_exact(&mut data)?;
+                let mut out = vec![0i32; n];
+                ml::trunc_f32(&floats(&data), &mut out);
+                for &x in &out {
+                    result.extend_from_slice(&x.to_le_bytes());
+                }
+            }
             _ => return Err(invalid()),
         }
         output.write_all(&result)?;

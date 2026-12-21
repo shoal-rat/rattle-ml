@@ -6,7 +6,7 @@
 >
 > Knowledge survives the lab that discovered it. Human curiosity has never asked for a license key.
 
-Start with the [0.2 research guide](ml/README.md). The [audit response](ml/AUDIT.md) identifies which fixes run inside the language and which use Linux or PyTorch.
+Start with the [0.3 research guide](ml/README.md). The [audit response](ml/AUDIT.md) identifies which fixes run inside the language and which use Linux or PyTorch.
 
 ## Run an experiment
 
@@ -18,17 +18,19 @@ python3 ml/research.py
 printf 'abcabcabcabc' | ml/build/train-portable bf16 > ml/build/bytes.bf16
 ```
 
-The example trains the same small linear model in four storage formats. Each run reloads its checkpoint and reports the measured loss as JSON. The last command trains a [byte model](rattle/library/ml/src/train.rs) and saves packed logits. This quick start uses rustc. For the Rattle build and the exact scope of the checks, see the [research guide](ml/README.md).
+The example trains the same small linear model in four storage formats. Each run reloads its checkpoint and reports the measured loss as JSON. The last command trains a [byte model](rattle/research/ml/src/train.rs) and saves packed logits. This quick start uses rustc. For the Rattle build and the exact scope of the checks, see the [research guide](ml/README.md).
 
 | Area | What changed |
 |---|---|
 | Compiler | [`-Oml`](rattle/compiler/cli/src/arguments.rt) requests whole program O3 and rejects optimizer fallback. |
-| Numeric library | [`ml`](rattle/library/ml/src/lib.rs) adds F16, BF16, E4M3FN and E5M2 arithmetic, shape-checked matrices, GELU, mixed byte dot products and SGD. |
+| Numeric library | [`ml`](rattle/research/ml/src/lib.rs) adds F16, BF16, E4M3FN and E5M2 arithmetic, shape-checked matrices, GELU, mixed byte dot products and SGD. |
 | Training | [Python](ml/rattle_ml.py) talks to a bounded [worker](rattle/examples/ml_worker/src/main.rs). A [PyTorch adapter](ml/torch_ml.py) handles device tensors and fake quantization. |
 | Weight loading | SafeTensors streaming, optional direct reads and NUMA placement complement a [dense heap policy](rattle/library/heap/README.md). |
-| Native acceleration | The optional [Linux host](ml/native/host.c) dispatches AVX2 and AVX-512 VNNI at runtime. |
+| Native acceleration | The [PyTorch exact path](ml/torch_ml.py) uses a CPU [VNNI or AVX2 kernel](ml/native/host.c) or the new NVIDIA [DP4A kernel](ml/cuda/qlinear.cu). |
+| Verification | [AnTT checks](ml/proofs/src/Lib.antt) cover accumulator limits, frame arithmetic, lane partitioning and heap padding. |
+| Networking | [GPU receive support](ml/devmem.py) binds a dedicated CUDA buffer to a prepared Linux RX queue. |
 
-**Research preview.** The new Rattle verdict, compiler bootstrap and CUDA run are pending. A Rust build, a Python test or a foreign library cannot establish a Rattle theorem. See [measurements and limitations](ml/RESULTS.md).
+**Research preview.** The CUDA kernel has passed offline assembly. Device execution and NIC transfer still need hardware. The arithmetic checks stand on their own. See [measurements and limitations](ml/RESULTS.md).
 
 Modified by Shoal Rat from [Anthropic's Apache 2.0 release](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). This fork is independent. The upstream project description follows.
 

@@ -53,7 +53,7 @@ def receive(sock, size, capacities):
     n, controls, flags, _ = sock.recvmsg_into([buf], 1024*socket.CMSG_SPACE(FRAG.size), MSG_SOCK_DEVMEM)
     tokens, fragments = [], []
     try:
-        if flags & (socket.MSG_CTRUNC | socket.MSG_TRUNC):
+        if not 0 <= n <= size or flags & (socket.MSG_CTRUNC | socket.MSG_TRUNC):
             raise OSError("truncated device metadata")
         total = linear = 0
         for level, kind, raw in controls:
@@ -136,3 +136,65 @@ class ZeroCopySender:
             except BaseException:
                 self.sock.close()
                 raise
+
+
+@dataclass(frozen=True)
+class Transfer:
+    host_bytes: int
+    dma_bytes: int
+
+
+def receive_into(sock, target, buffers, *, require_dma=False):
+    """Fill an owned flat uint8 tensor from a TCP stream.
+
+    buffers maps kernel DMA buffer IDs to the exact registered byte tensors.
+    RX memory must be coherent and remain registered throughout this call.
+    The destination may be partially written on error. Discard it on failure.
+    """
+    import torch
+
+    def validate(t):
+        if (t.dtype != torch.uint8 or t.ndim != 1 or t.layout != torch.strided
+                or not t.is_contiguous() or t.device.type not in ("cpu", "cuda")
+                or t.device != target.device or t.is_neg()):
+            raise ValueError("use contiguous 1D uint8 tensors on one CPU or CUDA device")
+
+    validate(target)
+    if require_dma and (not target.is_cuda or not buffers or not target.numel()):
+        raise ValueError("DMA validation requires a CUDA destination and registered buffers")
+    buffers = dict(buffers)
+    for key, t in buffers.items():
+        validate(t)
+        if type(key) is not int or not 0 <= key < 2**32 or t.storage_offset() or not t.numel():
+            raise ValueError("invalid registered buffer")
+        if (t.data_ptr() < target.data_ptr() + target.numel()
+                and target.data_ptr() < t.data_ptr() + t.numel()):
+            raise ValueError("target aliases a registered buffer")
+    sizes = {k: t.numel() for k, t in buffers.items()}
+    at = dma = 0
+    stream = torch.cuda.current_stream(target.device) if target.is_cuda else None
+    if stream is not None:
+        with torch.cuda.device(target.device):
+            if torch.cuda.is_current_stream_capturing():
+                raise RuntimeError("receive cannot run during CUDA graph capture")
+    while at < target.numel():
+        size = min(target.numel() - at, 1 << 20)
+        with receive(sock, size, sizes) as fragments:
+            if not fragments:
+                raise EOFError("short tensor")
+            try:
+                for frag in fragments:
+                    if isinstance(frag, DeviceSlice):
+                        src = buffers[frag.buffer_id].narrow(0, frag.offset, frag.length)
+                        dma += frag.length
+                    else:
+                        src = torch.frombuffer(bytearray(frag), dtype=torch.uint8)
+                    target.narrow(0, at, src.numel()).copy_(src)
+                    at += src.numel()
+            finally:
+                # The NIC may overwrite an RX page immediately after token release.
+                if stream is not None:
+                    stream.synchronize()
+    if require_dma and not dma:
+        raise RuntimeError("all bytes arrived in host memory")
+    return Transfer(at - dma, dma)

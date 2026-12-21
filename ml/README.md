@@ -8,18 +8,21 @@ Run everything from the repository root. Start with a trusted, immutable input f
 |---|---|
 | `./ml/check.sh portable` | Stable Rust, scalar compatibility kernels and the Python suite |
 | `./ml/check.sh simd` | Nightly Rust with portable SIMD, using the same ML sources. Tested with nightly 2026-08-15. |
+| `./ml/check.sh native-unproved` | Fork compiler with `-Oml`, explicit `--unproved`, arithmetic checks and shape tests. Bootstrap first. |
 | `./ml/check.sh rattle` | The Rattle Bazel target with its normal proof requirements and strict O3 settings. Bootstrap first. |
 
 Each check builds the optional native extension on Linux x86-64. `./ml/build.sh portable` alone skips that step. To use a nondefault executable from Python set `RATTLE_ML_WORKER` to its absolute path. Use the same binary for every trial in a series. A worker runs trusted kernels in a separate process. It is not a security sandbox.
 
-Follow [bootstrap instructions](../rattle/README.md#building-from-source) on x86-64 Linux, then run the Rattle checks.
+Follow the [bootstrap instructions](../rattle/README.md#building-from-source) on x86-64 Linux, then run the Rattle checks.
 
 ```sh
-(cd rattle && bazel test //tests/config:builds_test //compiler:proved //compiler:verdicts)
+(cd rattle && bazel test //tests/config:builds_test)
 ./ml/check.sh rattle
 ```
 
-Add `//library/ml` and `//library/std` to a Rattle crate's dependencies. A file in its Rust dialect can use the following directly.
+The native modes both run [the arithmetic checks](proofs/src/Lib.antt) without the AnTT cache. Set `ANTT` to an absolute checker path if necessary. A second run has to reject a deliberately false bound. The Bazel build checks the program separately. To limit resources, add `build --jobs=1 --define rattle_proof_threads=4` to your local `rattle/user.bazelrc`. This caps concurrent proof threads within each action. All proof obligations remain enabled. The upstream compiler's own `//compiler:proved` and `//compiler:verdicts` tests are separate, much larger builds.
+
+Add `//research/ml` and `//library/std` to a Rattle crate's dependencies. The legacy label `//library/ml` forwards to that ordinary crate. This keeps ML code out of the compiler's privileged standard library list. A Rust dialect file can use the following directly.
 
 ```rust
 use ml::{BF16, dot_u8_i8, sgd};
@@ -73,7 +76,7 @@ printf 'abcabcabcabc' | ml/build/train-portable bf16 > ml/build/bytes.bf16
 RATTLE_ML_WORKER=ml/build/worker-portable python3 ml/bench_batch.py
 ```
 
-The standalone compiler wrapper accepts a trusted Rust source file and links the ML library with rustc. Replace `portable` with `simd` for the nightly library. The [example](layer.rs) multiplies two matrices, applies GELU and rounds to BF16. The output of `Matrix<R,C>::multiply` with a `Matrix<C,N>` is an optional `Matrix<R,N>`. Dimensions must be positive. The constructor checks the buffer length. The negative compilation test intentionally passes incompatible matrices.
+The standalone compiler wrapper accepts a trusted Rust source file and links the ML library with rustc. Replace `portable` with `simd` for the nightly library. Use `native-unproved` to compile the experiment with the fork's Rattle compiler during development. The [example](layer.rs) multiplies two matrices, applies GELU and rounds to BF16. The output of `Matrix<R,C>::multiply` with a `Matrix<C,N>` is an optional `Matrix<R,N>`. Dimensions must be positive. The constructor checks the buffer length. The negative compilation test intentionally passes incompatible matrices.
 
 The [byte trainer](../rattle/examples/train_bytes/src/main.rs) reads standard input once and counts transitions across chunk boundaries. It trains 256 conditional distributions for 32 steps using quantized logits and FP32 master weights. It reports mean negative log likelihood on standard error. Standard output holds 256 × 256 raw logits in row order. Each row is indexed by the previous byte. This example demonstrates a training pipeline. The repeated three-character input is a smoke test with no held-out data.
 
@@ -85,7 +88,7 @@ with Worker() as worker:
     print(chr(int(scores[ord("a")].argmax())))  # b
 ```
 
-Opcode 11 reads a u32 row count, one unsigned activation vector and a row-major signed byte matrix. It returns one i64 per row. The count in the frame header is the vector width. Each matrix frame contains at most 65,536 weights. `worker.matvec` splits larger inputs. Operations 12 through 15 apply `erf`, `erfc`, `gelu` or `gelu_grad` to an FP32 vector. Use `worker.activation(name, values)` to select one.
+Opcode 11 reads a u32 row count, one unsigned activation vector and a row-major signed byte matrix. It returns one i64 per row. The count in the frame header is the vector width. Each matrix frame contains at most 65,536 weights. `worker.matvec` splits larger inputs. Operations 12 through 15 apply `erf`, `erfc`, `gelu` or `gelu_grad` to an FP32 vector. Use `worker.activation(name, values)` to select one. Opcode 16 converts FP32 to signed i32 with truncation toward zero, saturation and NaN mapped to zero. Call `worker.trunc_f32(values)` for that direction and `worker.cast_i32(values)` for the reverse.
 
 ## Read a named checkpoint tensor
 
@@ -107,3 +110,50 @@ For an existing PyTorch training loop, install PyTorch and safetensors. Call `to
 For a fresh, dedicated blocking TCP socket, `devnet.ZeroCopySender(sock).send(data)` returns the byte count and whether Linux reported a copy. Handle short writes. The sender stages input in a private mapping and waits for one completion at a time. This is a kernel transport option and still involves a user space copy. Use one sender per socket from one thread.
 
 On a [configured Linux RX socket](https://docs.kernel.org/networking/devmem.html), use `with devnet.receive(sock, size, capacities) as fragments` to obtain ordered bytes and device slices. Supply capacities by registered DMA buffer ID. Synchronize device consumers inside the context before it releases the tokens. The module targets Linux x86-64. Out-of-range metadata invalidates the connection. Network tests use loopback and simulated fragments.
+
+## Exact matrix products
+
+`torch_ml.qlinear_exact(x, weights)` takes unsigned bytes of shape `[..., K]` and signed bytes of shape `[N, K]` on the same device. The result has shape `[..., N]` and dtype `torch.int64`. It accepts noncontiguous tensors. Keep the input storage alive and unchanged while a kernel reads it. CPU tensors use the Linux extension if built, otherwise PyTorch int64 matmul. The CUDA path uses the current PyTorch stream and requires eager execution on an NVIDIA device with DP4A support. GPU driver calls are outside the Rattle worker.
+
+```sh
+./ml/native/build.sh
+python3 ml/bench_exact.py
+PYTHONPATH=ml python3 - <<'PY'
+import torch
+from torch_ml import qlinear_exact
+x = torch.full((1, 100003), 255, dtype=torch.uint8)
+w = torch.full((1, 100003), -128, dtype=torch.int8)
+assert qlinear_exact(x, w).item() == -32640 * 100003
+PY
+```
+
+For offline device compilation, install NVIDIA's `cuda-bindings`, NVRTC and the CUDA assembler. Put `ptxas` on PATH and NVRTC on the dynamic loader's search path. The tested versions are in [RESULTS.md](RESULTS.md). Pass individual architecture numbers to select a subset. For execution, also install a matching CUDA build of PyTorch and build a worker first.
+
+```sh
+python3 ml/tests/compile_cuda.py 75 80 89 90 100 120
+RATTLE_ML_WORKER="$PWD/ml/build/worker-rattle" python3 ml/tests/hardware.py
+```
+
+Hardware acceptance fails on a missing device, a skipped test or any disagreement with the worker. It covers tails, transposed batches, a sum below the int32 minimum, an alternate stream and a grid that needs more than one pass.
+
+## Receive GPU data from a prepared NIC
+
+This optional test requires a dedicated Linux test interface with header split, RSS isolation and flow steering already configured. Read the [Linux devmem TCP requirements](https://docs.kernel.org/networking/devmem.html) and [NVIDIA memory ordering requirements](https://docs.nvidia.com/cuda/gpudirect-rdma/index.html) first. Use an idle reserved queue with the required network administration capability. Binding a live queue can interrupt traffic. The library leaves interface policy untouched. CUDA DMA-BUF export must be supported. Use only a trusted peer on a private test network.
+
+```sh
+# Receiver, after building the default portable worker
+python3 ml/tests/hardware.py --rx "$IFACE" "$QUEUE" "$LOCAL_IP" "$PORT"
+# Peer, after the receiver prints its ready address. Use OpenBSD netcat.
+python3 ml/tests/hardware.py --payload | nc -N "$LOCAL_IP" "$PORT"
+```
+
+The receiver checks two different payloads. Each must include actual DMA fragments. All bytes must match after token release. A host-only delivery fails this test. For applications, `devmem.rx_queue(interface, queue, storage)` exports a dedicated, page-aligned CUDA byte tensor. Keep the context open until every receiving TCP socket has closed. Pass its mapping to `devnet.receive_into(sock, target, buffers, require_dma=True)`. The destination must be separate from the registered storage. Each receive copies fragments to owned storage, then waits for the CUDA stream before returning the pages to the NIC. Discard a partial destination after an error.
+
+## Observe the live Rattle heap
+
+```sh
+./ml/compile.sh native-unproved ml/tests/heap_live.rs ml/build/heap-live
+python3 ml/tests/heap_live.py ml/build/heap-live
+```
+
+This Linux probe holds 128 alternating ordinary and zeroed vectors. On a host that can reserve over 81 GiB of address space, add `--blocks 33000` to exercise the 64 GiB boundary. It reads the child's mapping count and resident memory through procfs. The child checks the first byte of every vector before release. Avoid the large run under strict overcommit or tight memory limits. It measures sparse allocations and stops early if sampled RSS plus page tables exceeds 512 MiB.

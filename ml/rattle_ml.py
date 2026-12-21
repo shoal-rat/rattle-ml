@@ -52,7 +52,7 @@ class Worker:
         if self.owner != os.getpid():
             raise RuntimeError("open a fresh worker in the child process")
         widths = (2, 2, 1, 1)
-        if not 0 <= op <= 15 or not 0 <= n <= LIMIT:
+        if not 0 <= op <= 16 or not 0 <= n <= LIMIT:
             raise ValueError("invalid frame")
         if op < 4:
             sizes = 4*n, widths[op]*n
@@ -139,6 +139,13 @@ class Worker:
         for i, n in blocks(len(values)):
             payload = struct.pack(f"<{n}i", *values[i:i+n])
             result.extend(struct.unpack(f"<{n}f", self._request(10, n, payload, 4*n)))
+        return result
+
+    def trunc_f32(self, values):
+        result = []
+        for i, n in blocks(len(values)):
+            payload = self._request(16, n, f32(values[i:i+n]), 4*n)
+            result.extend(struct.unpack(f"<{n}i", payload))
         return result
 
     def sgd(self, weights, gradients, rate):

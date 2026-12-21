@@ -1,0 +1,87 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Arithmetic obligations for packed byte kernels and the worker.
+-- A magnitude is the absolute value of a signed weight, hence at most 128.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use mul-le-mul, mul-le-mul_right
+from std.Path use ◌≡◌
+
+unfoldable pub mass : (x w : ℕ → ℕ) (n : ℕ) → ℕ
+mass x w zero = 0
+mass x w (suc n) = mass x w n + x n * w n
+
+-- No cancellation is needed to bound any prefix of a reduction.
+pub bound : (x w : ℕ → ℕ) (n : ℕ)
+    → ((i : ℕ) → x i ≤ 255)
+    → ((i : ℕ) → w i ≤ 128)
+    → mass x w n ≤ 32640 * n
+unfolding mass
+bound x w zero hx hw = omega
+bound x w (suc n) hx hw = omega (bound x w n hx hw, mul-le-mul (hx n) (hw n))
+
+pub worker_sum : (x w : ℕ → ℕ) (n : ℕ)
+    → ((i : ℕ) → x i ≤ 255)
+    → ((i : ℕ) → w i ≤ 128)
+    → n ≤ 65536
+    → mass x w n ≤ 2147483647
+worker_sum x w n hx hw h = omega (bound x w n hx hw)
+
+pub wide_sum : (x w : ℕ → ℕ) (n : ℕ)
+    → ((i : ℕ) → x i ≤ 255)
+    → ((i : ℕ) → w i ≤ 128)
+    → n ≤ 9223372036854775807 / 32640
+    → mass x w n ≤ 9223372036854775807
+wide_sum x w n hx hw h = omega (bound x w n hx hw)
+
+-- 4096 groups of four in a VNNI lane or 8192 pairs in AVX2.
+pub lane : (n : ℕ) → n ≤ 4096 → 32640 * (4 * n) < 2147483648
+lane n h = omega
+
+pub pair_lane : (n : ℕ) → n ≤ 8192 → 32640 * (2 * n) < 2147483648
+pair_lane n h = omega
+
+-- CUDA distributes groups cyclically. The last 0..3 bytes form a disjoint suffix.
+pub partition : (i n : ℕ) → i < n
+    → ((i / 128) * 128 + ((i / 4) % 32) * 4 + i % 4 ≡ i)
+      × ((i / 4) % 32 < 32)
+      × (n % 4 < 4)
+      × (n / 4 * 4 + n % 4 ≡ n)
+partition i n h = omega
+
+-- Matrix payload after the row count, plus the 4 bytes for that count.
+pub frame : (r rows width : ℕ) → r < rows → rows * width ≤ 65536 → width ≤ 65536
+    → ((r + 1) * width ≤ rows * width)
+      × (4 + width + rows * width ≤ 131076)
+frame r rows width h size columns =
+    let next : r + 1 ≤ rows = omega in (mul-le-mul_right width next, omega)
+
+-- Dense heap padding never requests the 2 MiB hint.
+abbrev pub to_unit : ℕ → ℕ
+to_unit n = (524288 - n % 524288) % 524288
+
+pub inside : (n : ℕ) → 1572864 < n → n ≤ 2097152
+    → (n + to_unit n + 524288 ≡ 2621440) × (to_unit n + 524288 < 2097152)
+inside n lo hi = omega
+
+pub below : (n : ℕ) → n ≤ 1572864 → n + to_unit n < 2097152
+below n h = omega
+
+pub above : (n : ℕ) → 2097152 < n → 2097152 < n + to_unit n
+above n h = omega
+
+-- The two sign cases of the split used before the final FP32 addition.
+-- A negative value is represented by its 32-bit unsigned encoding n.
+pub split_positive : (n : ℕ) → n < 2147483648
+    → (n / 65536 < 32768) × (n % 65536 < 65536)
+      × ((n / 65536) * 65536 + n % 65536 ≡ n)
+split_positive n h = omega
+
+pub split_negative : (n : ℕ) → 2147483648 ≤ n → n < 4294967296
+    → (32768 ≤ n / 65536) × (n / 65536 < 65536)
+      × ((65536 - n / 65536) * 65536 - n % 65536 ≡ 4294967296 - n)
+split_negative n lo hi = omega
+
+-- For a signed sum represented as positives minus negatives, either
+-- magnitude fits once the sum of absolute contributions does.
+pub signed_magnitude : (pos neg limit : ℕ) → pos + neg ≤ limit
+    → (pos - neg ≤ limit) × (neg - pos ≤ limit)
+signed_magnitude pos neg limit h = omega

@@ -6,5 +6,5 @@ rattle_binary(
     o3 = True,
     whole_program = True,
     fallback = False,
-    deps = ["//library/ml", "//library/std"],
+    deps = ["//research/ml", "//library/std"],
 )
