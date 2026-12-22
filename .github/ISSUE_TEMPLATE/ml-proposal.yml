@@ -1,0 +1,17 @@
+name: ML proposal
+description: Propose a feature or experiment with a way to verify it.
+title: "[Proposal]: "
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Research workflow and current limitation
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Acceptance criteria and validation plan
+      description: Give a baseline, relevant hardware, and a public or synthetic dataset if needed.
+    validations:
+      required: true
