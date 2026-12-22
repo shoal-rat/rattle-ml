@@ -259,6 +259,12 @@ def _test_impl(ctx):
     ctx.actions.write(script, '#!/bin/sh\nexec %s "$@"\n' % command, is_executable = True)
     return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files))]
 
+# Modified by Shoal Rat. Run the same crate checks against dependency
+# contracts on a development machine. Never link or publish an executable.
+def _crate_proof_impl(ctx):
+    proof = _prove(ctx, is_program = ctx.attr.is_program)
+    return [DefaultInfo(files = depset([proof.theorem]))]
+
 def _dev_impl(ctx):
     return [dev_script(ctx, [dep[CrateInfo].interface for dep in ctx.attr.deps], _for_constants(ctx))]
 
@@ -357,6 +363,10 @@ _crate_test = rule(
     test = True,
 )
 
+_crate_proof = rule(
+    implementation = _crate_proof_impl,
+    attrs = _ATTRIBUTES | {"is_program": attr.bool(mandatory = True)},
+)
 _dev = rule(implementation = _dev_impl, attrs = _ATTRIBUTES, executable = True)
 _shims = rule(implementation = _shims_impl, attrs = _ATTRIBUTES)
 _imports = rule(implementation = _imports_impl, attrs = _LINK_ATTRIBUTES)
@@ -406,6 +416,16 @@ def _export_files(name):
         visibility = ["//visibility:public"],
     )
 
+def _add_crate_proof(name, attributes, is_program):
+    if not attributes.get("proved", True):
+        fail("crate_proof requires a proved target")
+    _crate_proof(
+        name = name + ".crate_proof",
+        tags = ["manual"],
+        is_program = is_program,
+        **_among(attributes, _ATTRIBUTES)
+    )
+
 def _add_dev(name, attributes):
     """NAME.dev rechecks a proved crate as it is edited."""
     if attributes.get("proved", True) and "." not in name.removesuffix(".tests"):
@@ -447,8 +467,10 @@ def _sizes(stack_size, table_space, foreign_stack):
         "table_space": str(table_space) if table_space else None,
     }
 
-def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], **kwargs):
+def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], crate_proof = False, **kwargs):
     """A crate that others can depend on, made of its package's src/, specs/, lemmas/ and proofs/.
+
+    `crate_proof` adds a manual NAME.crate_proof target for this crate against its dependencies' contracts.
 
     A crate with `extern` blocks gives the libraries that define their items, in `cc_deps` or `rust_deps`.
     An empty list is enough for libc, and for a `rust_path` in `std`.
@@ -457,12 +479,15 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     """
     _export_files(name)
     attributes = _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs
+    if crate_proof:
+        _add_crate_proof(name, attributes, False)
     _add_dev(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
-def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
+def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], crate_proof = False, **kwargs):
     """A crate with a `main`, linked into a Linux executable.
 
+    `crate_proof` adds a manual NAME.crate_proof target for this crate alone. It emits no executable.
     The sizes are in bytes, and 0 means the compiler's default.
 
     With `cc_deps` or `rust_deps`, libc starts it, and its verdict is conditional. `axioms` has the crates, functions or
@@ -472,6 +497,10 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     _export_files(name)
     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
     attributes = _defaults(_root("src/main", kwargs), deps, True) | kwargs | {"axioms": of_logic}
+    if crate_proof:
+        if cc_deps != None or rust_deps != None:
+            fail("crate_proof requires a standalone program")
+        _add_crate_proof(name, attributes, True)
     _add_dev(name, attributes)
     config = _sizes(stack_size, table_space, foreign_stack)
     if cc_deps == None and rust_deps == None:

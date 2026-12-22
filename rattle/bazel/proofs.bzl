@@ -122,11 +122,27 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     given = getattr(ctx.attr, "proof_megabytes", 0)
     if step == "theorem" or not is_large:
         megabytes = max(megabytes, given)
-    reserved = {"cpu:%d" % min(threads, _MOST_PROCESSORS.get(step, threads)): "", "resources:memory:%d" % megabytes: ""}
+    # Modified by Shoal Rat. --jobs limits concurrent actions, but a single
+    # large proof can still launch 12 threads. Cap workers independently of
+    # proof selection, trust, budgets and Bazel's memory reservations.
+    workers = max(threads, _PROOF_THREADS)
     if step == "theorem" and is_large and not is_library(ctx) and not is_compilers:
-        common.add("--threads", _LARGE_THEOREM_THREADS)
-    else:
-        common.add("--threads", max(threads, _PROOF_THREADS))
+        workers = _LARGE_THEOREM_THREADS
+    # A per-crate theorem cap lets one unusually large proof run alone
+    # without slowing or invalidating the other actions.
+    caps = ["rattle_proof_threads"]
+    if step == "theorem":
+        caps.append("rattle_theorem_threads_" + crate_name(ctx))
+    cpus = min(threads, _MOST_PROCESSORS.get(step, threads))
+    for key in caps:
+        limit = ctx.var.get(key)
+        if limit != None:
+            if not limit.isdigit() or int(limit) < 1:
+                fail("%s must be a positive integer" % key)
+            workers = min(workers, int(limit))
+            cpus = min(cpus, workers)
+    reserved = {"cpu:%d" % cpus: "", "resources:memory:%d" % megabytes: ""}
+    common.add("--threads", workers)
 
     common.add_all(axiom_words(ctx))
     common.add("--logic-hashes", logic.hashes)

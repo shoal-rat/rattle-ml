@@ -60,6 +60,9 @@ toolchain_crates() {
 copy_crate() {
   local manifest license files
   echo "$1 = { version = \"=$2\", default-features = false }" | depend_on
+  # Modified by Shoal Rat. Resolve the same locked versions as the image.
+  # Cargo otherwise refuses a yanked version even when it built that crate.
+  install -m 644 Cargo.lock "$work/fetch"
   manifest=$(cargo metadata --quiet --format-version 1 --filter-platform $musl --manifest-path "$scratch" |
     grep -o "[^\"]*/$1-$2/Cargo.toml")
 

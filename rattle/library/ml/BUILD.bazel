@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Keep the preview label without adding ml to --library-crates.
+alias(
+    name = "ml",
+    actual = "//research/ml",
+    visibility = ["//visibility:public"],
+)

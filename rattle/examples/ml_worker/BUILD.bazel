@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "ml_worker",
+    crate_proof = True,
+    o3 = True,
+    whole_program = True,
+    fallback = False,
+    deps = ["//research/ml", "//library/std"],
+)
