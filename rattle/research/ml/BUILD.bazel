@@ -3,6 +3,7 @@ load("//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "ml",
+    crate_proof = True,
     crate_features = ["simd"],
     deps = ["//library/std"],
 )

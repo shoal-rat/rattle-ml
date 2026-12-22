@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // One warp per output. Accumulate every group of four into a signed 64-bit total.
-// The test harness calls the same lane function with a software dot4.
+// The CPU grid test substitutes the two hardware intrinsics and launch indices.
 #ifdef __CUDACC__
 #define DEVICE __device__ __forceinline__
 #else
@@ -39,14 +39,19 @@ DEVICE long long lane_sum(const unsigned char *x, const signed char *w, U64 widt
 }
 
 #ifdef __CUDACC__
-extern "C" __global__ void ml_qlinear(const unsigned char *x, const signed char *w,
-                                      long long *y, U64 outputs, U64 rows, U64 width) {
+#define ML_KERNEL extern "C" __global__
+#define ML_SHUFFLE_DOWN __shfl_down_sync
+#endif
+
+#ifdef ML_KERNEL
+ML_KERNEL void ml_qlinear(const unsigned char *x, const signed char *w,
+                          long long *y, U64 outputs, U64 rows, U64 width) {
     const unsigned lane = threadIdx.x & 31;
     const U64 stride = U64(gridDim.x) * (blockDim.x / 32);
     for (U64 i = (U64(blockIdx.x) * blockDim.x + threadIdx.x) / 32; i < outputs; i += stride) {
         long long val = lane_sum(x + (i / rows) * width, w + (i % rows) * width, width, lane);
         for (unsigned step = 16; step > 0; step /= 2) {
-            const long long peer = __shfl_down_sync(0xffffffffu, val, step);
+            const long long peer = ML_SHUFFLE_DOWN(0xffffffffu, val, step);
             if (lane < step)
                 val += peer;
         }

@@ -1,10 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Shoal Rat to expose a separate allocator proof check.
 
 load("//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "heap",
+    crate_proof = True,
     const_eval = True,
     needs_type_depth = 4,
     sliced = True,

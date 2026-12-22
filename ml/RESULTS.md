@@ -15,6 +15,14 @@ The installed compiler passed [the CLI configuration suite](../rattle/tests/conf
 
 AnTT, built from source, checked all 15 declarations in [Lib.antt](proofs/src/Lib.antt) with `--no-cache`. No holes or rejections were reported. The project enables the native natural-number extension. Replacing the signed 32-bit bound with 2,139,095,039 forced a rejection. A frame of 65,536 maximal products reaches 2,139,095,040 in absolute value. The proofs cover the stated arithmetic models. They do not prove that the GPU, C or Rattle code implements them.
 
+### Crate checks and program verdicts
+
+[The crate checks](tests/crates.sh) passed for the ML library, heap allocator, inference worker and byte trainer with Bazel 9.3.1 and `--define checked=off`. Each uses the contracts of its dependencies. The two libraries also passed the typing step. All four `.theorem` files matched their counterparts from the ordinary build byte for byte. The manual targets only request proof outputs. They publish no executable.
+
+The full build kept the original dependency requirements. Bazel reported `Killed` for the `core` and `std` theorem actions on this 9.7 GiB machine without swap, even with one Bazel job and one proof thread per large crate. A Bazel action query confirmed that both program verdicts consume both theorems.
+
+I retried the two theorem actions directly with the bootstrapped compiler. I used the arguments from `bazel aquery`, separate output paths and the local AnTT cache entries from the interrupted run. The `std` theorem file was 863,632,202 bytes. Its separate typing action passed. The `core` action still ran out of memory before writing its output, even with a streaming compressor waiting for the result. No cached proof was copied into Bazel's outputs. Neither program received a verdict. The training tests use the explicitly unproved native build or the Rust compatibility builds.
+
 ## Native memory test
 
 The [live heap probe](tests/heap_live.py) held 33,000 vectors in a Rattle executable built with strict whole-program O3. Their capacity was 69,070,848,000 bytes. Compared with the same process before allocating, Linux reported 84,480,000 KiB of extra virtual space and one extra mapping. At the final sample RSS was 133,040 KiB and page tables used 132,364 KiB. The process checked all sentinel bytes and returned successfully. The test touches only a few pages per allocation.
@@ -32,7 +40,7 @@ These numbers compare exact integer reductions on two shapes. They cannot predic
 
 ## Device status
 
-NVRTC and ptxas from CUDA 12.9 with cuda-bindings 12.9.11 compiled and assembled the mixed signedness DP4A kernel for SM 75, 80, 89, 90, 100 and 120. The CPU harness exercised the actual lane partition and unaligned tails with a software four-byte operation. No NVIDIA driver or device was available. The [strict hardware check](tests/hardware.py) exited with an error as expected on that host.
+NVRTC and ptxas from CUDA 12.9 with cuda-bindings 12.9.11 compiled and assembled the mixed signedness DP4A kernel for SM 75, 80, 89, 90, 100 and 120. The [CPU harness](tests/lanes.cpp) ran the kernel's indexing and reduction with simulated shuffle reads and a software four-byte operation. It checked output guards, idle warps, repeated grid iterations and unaligned tails against scalar int64 sums under AddressSanitizer and UndefinedBehaviorSanitizer. Adding those test hooks left the generated PTX byte-identical on all six targets. No NVIDIA driver or device was available. The [strict hardware check](tests/hardware.py) exited with an error as expected on that host.
 
 Ordinary TCP delivery was tested on loopback. The mixed host and device tests simulate delivery and immediate reuse of returned buffers. Netlink registration and cleanup used simulated replies. The execution environment refused to open a generic netlink socket. No real GPU memory export, queue binding or device transfer is claimed.
 

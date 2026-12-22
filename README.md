@@ -30,7 +30,7 @@ The example trains the same small linear model in four storage formats. Each run
 | Verification | [AnTT checks](ml/proofs/src/Lib.antt) cover accumulator limits, frame arithmetic, lane partitioning and heap padding. |
 | Networking | [GPU receive support](ml/devmem.py) binds a dedicated CUDA buffer to a prepared Linux RX queue. |
 
-**Research preview.** The CUDA kernel has passed offline assembly. Device execution and NIC transfer still need hardware. The arithmetic checks stand on their own. See [measurements and limitations](ml/RESULTS.md).
+**Research preview.** A seeded bootstrap produced identical stage 4 and stage 5 compilers. [Four crate checks](ml/tests/crates.sh) passed against dependency contracts. The `core` theorem still needs more memory before either program can get a verdict. The CUDA kernel passed offline assembly for six targets. Device execution and NIC transfer still need hardware. See [measurements and limitations](ml/RESULTS.md).
 
 Modified by Shoal Rat from [Anthropic's Apache 2.0 release](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). This fork is independent. The upstream project description follows.
 

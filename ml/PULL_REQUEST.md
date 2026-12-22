@@ -23,4 +23,10 @@ The compiler completed a seeded bootstrap. Stages 4 and 5 matched byte for byte.
 
 A live Rattle process held 33,000 sparsely populated vectors with more than 64 GiB of capacity and added one mapping. The exact CPU matrix kernels matched the int64 reference. See the [measurements](ml/RESULTS.md) and [reproduction guide](ml/README.md).
 
-The new arithmetic project passed all 15 AnTT declarations without cached results. The negative control rejected a false accumulator bound. The Rattle program verdicts are separate and still pending. The CUDA kernel assembled for six targets. GPU execution and real NIC transfers need a hardware run. Foreign code remains outside Rattle's proof boundary.
+All 15 AnTT declarations passed without cached results. A negative control rejected a false accumulator bound. [Four crate checks](ml/tests/crates.sh) passed against dependency contracts. Each theorem matched the corresponding output from the ordinary build byte for byte.
+
+## What remains unverified
+
+The full build stopped when the system killed the `core` and `std` theorem actions on a 9.7 GiB host. A direct retry using local AnTT caches completed the theorem and typing checks for `std`. The `core` theorem still ran out of memory. Neither executable has a program verdict.
+
+The CUDA kernel assembled for six targets. Its indexing and reduction passed a CPU simulation. Real GPU execution and NIC transfers still need hardware. Foreign code remains outside Rattle's proof boundary.

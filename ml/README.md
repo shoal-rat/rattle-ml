@@ -9,18 +9,29 @@ Run everything from the repository root. Start with a trusted, immutable input f
 | `./ml/check.sh portable` | Stable Rust, scalar compatibility kernels and the Python suite |
 | `./ml/check.sh simd` | Nightly Rust with portable SIMD, using the same ML sources. Tested with nightly 2026-08-15. |
 | `./ml/check.sh native-unproved` | Fork compiler with `-Oml`, explicit `--unproved`, arithmetic checks and shape tests. Bootstrap first. |
+| `./ml/tests/crates.sh` | AnTT arithmetic checks and four independent Rattle crate proofs against dependency contracts. Bootstrap first. |
 | `./ml/check.sh rattle` | The Rattle Bazel target with its normal proof requirements and strict O3 settings. Bootstrap first. |
 
-Each check builds the optional native extension on Linux x86-64. `./ml/build.sh portable` alone skips that step. To use a nondefault executable from Python set `RATTLE_ML_WORKER` to its absolute path. Use the same binary for every trial in a series. A worker runs trusted kernels in a separate process. It is not a security sandbox.
+Each successful `check.sh` run builds the optional native extension on Linux x86-64. `./ml/build.sh portable` alone skips that step. To use a nondefault executable from Python set `RATTLE_ML_WORKER` to its absolute path. Use the same binary for every trial in a series. A worker runs trusted kernels in a separate process. It is not a security sandbox.
 
 Follow the [bootstrap instructions](../rattle/README.md#building-from-source) on x86-64 Linux, then run the Rattle checks.
 
 ```sh
 (cd rattle && bazel test //tests/config:builds_test)
+./ml/tests/crates.sh
 ./ml/check.sh rattle
 ```
 
-The native modes both run [the arithmetic checks](proofs/src/Lib.antt) without the AnTT cache. Set `ANTT` to an absolute checker path if necessary. A second run has to reject a deliberately false bound. The Bazel build checks the program separately. To limit resources, add `build --jobs=1 --define rattle_proof_threads=4` to your local `rattle/user.bazelrc`. This caps concurrent proof threads within each action. For a memory-intensive crate, add `build --define rattle_theorem_threads_core=1` to serialize only the core theorem. Substitute another crate name for `core` as needed. All proof obligations remain enabled. The upstream compiler's own `//compiler:proved` and `//compiler:verdicts` tests are separate, much larger builds.
+The native modes both run [the arithmetic checks](proofs/src/Lib.antt) without the AnTT cache. Set `ANTT` to an absolute checker path if necessary. A second run has to reject a deliberately false bound.
+
+Use [crates.sh](tests/crates.sh) for quick feedback on the ML library, heap, worker and byte trainer. It builds manual `.crate_proof` targets against the contracts of their dependencies. It also checks typing for the two libraries. These targets emit no executable and give no whole-program verdict. For example, to check just the worker, run `(cd rattle && bazel build --define checked=off //examples/ml_worker:ml_worker.crate_proof)`. The regular executable targets still require the dependency theorems and a program verdict.
+
+To limit resource use, add the following lines to your local `rattle/user.bazelrc`. They run one action at a time and cap proof threads within it. Serializing individual crates can still require substantial memory. The upstream compiler's own `//compiler:proved` and `//compiler:verdicts` tests are separate, much larger builds.
+
+```text
+build --jobs=1 --define rattle_proof_threads=4
+build --define rattle_theorem_threads_core=1 --define rattle_theorem_threads_std=1
+```
 
 Add `//research/ml` and `//library/std` to a Rattle crate's dependencies. The legacy label `//library/ml` forwards to that ordinary crate. This keeps ML code out of the compiler's privileged standard library list. A Rust dialect file can use the following directly.
 
