@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a reproducible Rattle ML bug.
+title: "[Bug]: "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Commit or tag, OS, architecture, toolchain
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal reproducer
+      description: Include the exact command and a small public or synthetic input. Remove private data and secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
